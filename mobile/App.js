@@ -8,6 +8,7 @@ import DashboardScreen from './src/screens/DashboardScreen';
 import BillPaymentScreen from './src/screens/BillPaymentScreen';
 import SendMoneyScreen from './src/screens/SendMoneyScreen';
 import TransactionHistoryScreen from './src/screens/TransactionHistoryScreen';
+import PPGLivenessScreen from './src/screens/PPGLivenessScreen';
 
 const Stack = createStackNavigator();
 
@@ -34,6 +35,7 @@ const App = () => {
                 <Stack.Screen name="BillPayment" component={BillPaymentScreen} />
                 <Stack.Screen name="SendMoney" component={SendMoneyScreen} />
                 <Stack.Screen name="TransactionHistory" component={TransactionHistoryScreen} />
+                <Stack.Screen name="PPGLiveness" component={PPGLivenessScreen} />
             </Stack.Navigator>
         </NavigationContainer>
     );

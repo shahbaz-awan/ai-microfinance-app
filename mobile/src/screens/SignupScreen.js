@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
     View,
     Text,
@@ -28,8 +28,8 @@ import {
     validatePhone,
 } from '../utils/validation';
 
-const SignupScreen = ({ navigation }) => {
-    const [formData, setFormData] = useState({
+const SignupScreen = ({ navigation, route }) => {
+    const [formData, setFormData] = useState(route.params?.formData || {
         name: '',
         father_name: '',
         date_of_birth: '',
@@ -40,14 +40,27 @@ const SignupScreen = ({ navigation }) => {
         password: '',
     });
 
-    const [faceImage, setFaceImage] = useState(null);
+    const [faceImage, setFaceImage] = useState(route.params?.faceImage || null);
     const [showCamera, setShowCamera] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [errors, setErrors] = useState({});
+    const [ppgVerified, setPpgVerified] = useState(false);
+    const [ppgResult, setPpgResult] = useState(null);
 
     const cameraRef = useRef(null);
     const [permission, requestPermission] = useCameraPermissions();
+
+    // Listen for PPG verification result coming back from PPGLivenessScreen
+    useEffect(() => {
+        if (route.params?.ppgVerified) {
+            setPpgVerified(true);
+            setPpgResult(route.params.ppgResult || null);
+            if (errors.ppg_liveness) {
+                setErrors(prev => ({ ...prev, ppg_liveness: null }));
+            }
+        }
+    }, [route.params?.ppgVerified]);
 
     const updateField = (field, value) => {
         setFormData({ ...formData, [field]: value });
@@ -88,6 +101,10 @@ const SignupScreen = ({ navigation }) => {
             newErrors.face_image = 'Face image is required';
         }
 
+        if (!ppgVerified) {
+            newErrors.ppg_liveness = 'Liveness verification is required';
+        }
+
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
     };
@@ -124,6 +141,17 @@ const SignupScreen = ({ navigation }) => {
                 Alert.alert('Error', 'Failed to capture image. Please try again.');
             }
         }
+    };
+
+    const handleStartPPG = () => {
+        if (!faceImage) {
+            Alert.alert('Face Image Required', 'Please capture your face image first before liveness detection.');
+            return;
+        }
+        navigation.replace('PPGLiveness', {
+            formData,
+            faceImage,
+        });
     };
 
     const handleSignup = async () => {
@@ -394,6 +422,44 @@ const SignupScreen = ({ navigation }) => {
                             {errors.face_image && <Text style={styles.errorText}>{errors.face_image}</Text>}
                         </View>
 
+                        {/* PPG Liveness Verification */}
+                        <View style={styles.inputGroup}>
+                            <Text style={styles.label}>Liveness Verification *</Text>
+                            <TouchableOpacity
+                                style={[
+                                    styles.ppgButton,
+                                    ppgVerified && styles.ppgButtonVerified,
+                                ]}
+                                onPress={handleStartPPG}
+                                activeOpacity={0.8}
+                            >
+                                <View style={styles.ppgButtonContent}>
+                                    <Icon
+                                        name={ppgVerified ? 'check-circle' : 'heart-pulse'}
+                                        size={32}
+                                        color={ppgVerified ? '#4ecdc4' : '#ff6b6b'}
+                                    />
+                                    <View style={styles.ppgTextContainer}>
+                                        <Text style={[
+                                            styles.ppgTitle,
+                                            ppgVerified && styles.ppgTitleVerified,
+                                        ]}>
+                                            {ppgVerified ? 'Liveness Verified ✓' : 'Verify Liveness'}
+                                        </Text>
+                                        <Text style={styles.ppgSubtitle}>
+                                            {ppgVerified
+                                                ? `Bio-Signature Verified • ${ppgResult?.confidence || '--'}% confidence`
+                                                : 'Tap to verify your identity via bio-check'}
+                                        </Text>
+                                    </View>
+                                    {!ppgVerified && (
+                                        <Icon name="chevron-right" size={24} color="#999" />
+                                    )}
+                                </View>
+                            </TouchableOpacity>
+                            {errors.ppg_liveness && <Text style={styles.errorText}>{errors.ppg_liveness}</Text>}
+                        </View>
+
                         {/* Signup Button */}
                         <TouchableOpacity
                             style={styles.signupButton}
@@ -599,6 +665,40 @@ const styles = StyleSheet.create({
         height: 60,
         borderRadius: 30,
         backgroundColor: '#667eea',
+    },
+    // PPG Liveness Styles
+    ppgButton: {
+        borderRadius: 12,
+        borderWidth: 2,
+        borderColor: '#ff6b6b',
+        borderStyle: 'dashed',
+        padding: 15,
+    },
+    ppgButtonVerified: {
+        borderColor: '#4ecdc4',
+        borderStyle: 'solid',
+        backgroundColor: 'rgba(78, 205, 196, 0.05)',
+    },
+    ppgButtonContent: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    ppgTextContainer: {
+        flex: 1,
+        marginLeft: 12,
+    },
+    ppgTitle: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: '#ff6b6b',
+    },
+    ppgTitleVerified: {
+        color: '#4ecdc4',
+    },
+    ppgSubtitle: {
+        fontSize: 12,
+        color: '#999',
+        marginTop: 3,
     },
 });
 
