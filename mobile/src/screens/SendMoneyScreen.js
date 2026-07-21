@@ -101,8 +101,11 @@ const SendMoneyScreen = ({ navigation }) => {
             // 3. Verify Identity
             const verifyResult = await verifyTransaction(user.cnic, base64Image);
 
-            if (!verifyResult.success) {
-                Alert.alert('Verification Failed', verifyResult.error || 'Identity could not be verified.');
+            if (!verifyResult.success || !verifyResult.data.verified) {
+                Alert.alert(
+                    'Verification Failed',
+                    verifyResult.data?.message || verifyResult.error || 'Identity could not be verified.'
+                );
                 return;
             }
 
@@ -113,11 +116,12 @@ const SendMoneyScreen = ({ navigation }) => {
             });
 
             if (transferResponse.success) {
-                Alert.alert(
-                    'Transfer Successful',
-                    `Successfully sent Rs. ${amount} to ${recipient}.`,
-                    [{ text: 'OK', onPress: () => navigation.replace('Dashboard') }]
-                );
+                navigation.replace('TransferReceipt', {
+                    transaction: transferResponse.data,
+                    recipientPhone: recipient.trim(),
+                    recipientName: transferResponse.data.description?.split('(')[1]?.replace(')', '') || 'Recipient',
+                    emotionScores: verifyResult.data.scores // Pass the scores from verification
+                });
             } else {
                 // Show specific backend error (e.g., Insufficient balance)
                 Alert.alert('Transfer Failed', transferResponse.error || 'Transfer could not be processed.');

@@ -268,7 +268,7 @@ This project is for educational purposes.
 
 ## 👥 Contributors
 
-- Developer: Shahbaz Awan
+- Developer: Ahsan butt
 
 ---
 

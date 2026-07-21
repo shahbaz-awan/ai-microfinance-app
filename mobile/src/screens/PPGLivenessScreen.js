@@ -14,14 +14,17 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import Icon from '@expo/vector-icons/MaterialCommunityIcons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { verifyLiveness } from '../services/api';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 // ─── Bio-Signature Constants ──────────────────────────────────────────────────
-const CAPTURE_DURATION_MS = 5000;       // 5 seconds total (Instant Bio Check)
-const MIN_SAMPLES_REQUIRED = 8;         // Quick check for tissue signature
-const MIN_STABILITY_PERCENT = 85;       // Finger must be stable (low jitter)
-const MIN_REDNESS_THRESHOLD = 30;       // Minimum "red" intensity to consider valid tissue
+const CAPTURE_DURATION_MS = 6000;       // Increased to 6 seconds for clear instructions
+const MIN_SAMPLES_REQUIRED = 5;         // Faster check
+const MIN_REDNESS_THRESHOLD = 45;       // Stricter tissue check
+const MIN_PULSE_VARIANCE = 0.002;       // Zone 2 Start: Minimum 'rhythmic noise' required
+const MAX_PULSE_VARIANCE = 0.05;        // Zone 2 End: Maximum 'rhythmic noise' before it's chaos
+const STABILITY_PENALTY_THRESHOLD = 99.8; // Reject anything too stable (likely a static object)
 
 // ─── Base64 Decoder (works in React Native / Hermes) ─────────────────────────
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -52,14 +55,15 @@ function extractRedChannel(base64Data) {
     if (bytes.length < 50) return 0;
 
     // We sample bytes and assume they correlate to Redness in a red-saturated frame.
-    // In JPEG, the first ~400 bytes usually contain metadata/quantization tables.
     // We sample a larger chunk of the pixel data area.
     let redSum = 0;
     let count = 0;
-    const start = Math.min(100, bytes.length);
-    const end = Math.min(bytes.length, 5000);
 
-    for (let i = start; i < end; i += 2) {
+    // Improved sampling: Avoid the very beginning (metadata) and sample more evenly
+    const start = Math.min(500, bytes.length);
+    const end = Math.min(bytes.length, 10000);
+
+    for (let i = start; i < end; i += 4) { // Faster step, larger range
         redSum += bytes[i];
         count++;
     }
@@ -85,25 +89,31 @@ function analyzeBioSignature(intensities) {
         return result;
     }
 
-    // 1. Average Redness
+    // 1. Average Redness (Tissue Check)
     const avgRed = intensities.reduce((a, b) => a + b, 0) / intensities.length;
 
-    // 2. Stability (Coefficient of Variation)
-    // We check if the signal is steady over the 5 seconds
+    // 2. Pulse Strength / Variance (Liveness Check)
+    // We use Coefficient of Variation (CV) as the pulse score
     const std = standardDeviation(intensities);
     const cv = std / (avgRed || 1);
-    const stability = Math.max(0, 100 - (cv * 500)); // Lower CV = Higher Stability
+    const stability = Math.max(0, 100 - (cv * 500));
 
-    console.log(`Bio-Check: AvgRed=${avgRed.toFixed(2)}, Stability=${stability.toFixed(2)}%`);
+    console.log(`Bio-Check: Red=${avgRed.toFixed(2)}, Var=${cv.toFixed(4)}, Stability=${stability.toFixed(2)}%`);
 
+    // 3. Goldilocks Zone Logic
     if (avgRed < MIN_REDNESS_THRESHOLD) {
-        result.message = 'No tissue detected. Cover BOTH the lens and the flash LED fully.';
-    } else if (stability < MIN_STABILITY_PERCENT) {
+        result.message = 'No human tissue detected. Cover the camera and flash fully with your thumb.';
+    } else if (cv < MIN_PULSE_VARIANCE || stability >= STABILITY_PENALTY_THRESHOLD) {
+        // ZONE 1: Too static (The Table Test)
+        result.message = 'Static object detected. Move your finger slightly or ensure a real pulse is present.';
+    } else if (cv > MAX_PULSE_VARIANCE) {
+        // ZONE 3: Too much motion
         result.message = 'Signal unstable. Hold your thumb very still on the lens.';
     } else {
+        // ZONE 2: The Sweet Spot (Biological Pulse)
         result.isAlive = true;
-        result.confidence = Math.min(99, 85 + (stability / 10));
-        result.message = 'Bio-signature verified successfully.';
+        result.confidence = Math.min(99, 80 + (stability / 10));
+        result.message = 'Bio-signature verified: Living pulse detected.';
     }
 
     return result;
@@ -133,6 +143,7 @@ const PPGLivenessScreen = ({ navigation, route }) => {
     const [sampleCount, setSampleCount] = useState(0);
     const [rednessLevel, setRednessLevel] = useState(0);
     const [zoom, setZoom] = useState(0); // 0 = Main, >0 might trigger diff lens 
+    const [currentAction, setCurrentAction] = useState(''); // PRESS | RELEASE | STEADY
 
 
     const [permission, requestPermission] = useCameraPermissions();
@@ -141,6 +152,7 @@ const PPGLivenessScreen = ({ navigation, route }) => {
     const timestamps = useRef([]);
     const startTime = useRef(null);
     const isCapturing = useRef(false);
+    const capturedFrames = useRef([]); // To store frames for backend
 
     // Animations
     const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -184,11 +196,13 @@ const PPGLivenessScreen = ({ navigation, route }) => {
         setTorchOn(false);
         intensities.current = [];
         timestamps.current = [];
+        capturedFrames.current = [];
         setProgress(0);
         setSampleCount(0);
         setFingerDetected(false);
         startTime.current = null;
         isCapturing.current = false;
+        setCurrentAction('');
     };
 
     const toggleLens = () => {
@@ -231,23 +245,43 @@ const PPGLivenessScreen = ({ navigation, route }) => {
                 if (!isCapturing.current) break;
 
                 if (photo?.base64) {
-                    const brightness = extractRedChannel(photo.base64);
                     const now = Date.now();
+                    const elapsed = now - startTime.current;
 
-                    intensities.current.push(brightness);
+                    // Collect frame for backend at specific intervals (Spaced Capture)
+                    // This ensures we get frames from Press, Release, and Steady phases.
+                    const targetIndices = [0.2, 0.4, 0.6, 0.8, 0.98];
+                    const currentProg = elapsed / CAPTURE_DURATION_MS;
+
+                    if (capturedFrames.current.length < targetIndices.length) {
+                        const nextTarget = targetIndices[capturedFrames.current.length];
+                        if (currentProg >= nextTarget) {
+                            capturedFrames.current.push(photo.base64);
+                            console.log(`Captured frame for backend at ${Math.round(currentProg * 100)}%`);
+                        }
+                    }
+
+                    // Performance: Only decode base64 for UI progress meter every 2nd frame
+                    if (intensities.current.length % 2 === 0) {
+                        const brightness = extractRedChannel(photo.base64);
+                        intensities.current.push(brightness);
+                        setRednessLevel(Math.min(100, Math.round(brightness * 1.5)));
+
+                        // Detect finger
+                        const last3 = intensities.current.slice(-3);
+                        const avgRecent = last3.reduce((a, b) => a + b, 0) / (last3.length || 1);
+                        setFingerDetected(avgRecent > 35);
+                    } else {
+                        // Just push the last intensity to keep count but save CPU
+                        intensities.current.push(intensities.current[intensities.current.length - 1] || 0);
+                    }
+
                     timestamps.current.push(now);
                     setSampleCount(intensities.current.length);
-                    setRednessLevel(Math.min(100, Math.round(brightness * 1.5))); // Boost visual meter
-
-                    // Detect finger: redness must be high and stable
-                    const last3 = intensities.current.slice(-3);
-                    const avgRecent = last3.reduce((a, b) => a + b, 0) / last3.length;
-                    const isFingerOn = avgRecent > 35 && last3.length >= 2;
-                    setFingerDetected(isFingerOn);
 
                     // Progress
-                    const elapsed = now - startTime.current;
                     const prog = Math.min(1, elapsed / CAPTURE_DURATION_MS);
+                    console.log('SCANNING: prog=', prog, 'action=', currentAction);
                     setProgress(prog);
 
                     Animated.timing(progressAnim, {
@@ -256,17 +290,22 @@ const PPGLivenessScreen = ({ navigation, route }) => {
                         useNativeDriver: false,
                     }).start();
 
-                    // Status updates
-                    if (!isFingerOn) {
+                    // Status updates with Active Pressure instructions
+                    if (!fingerDetected) {
                         setStatusText('Place your finger firmly over the camera lens');
-                    } else if (prog < 0.3) {
-                        setStatusText('Detecting pulse...');
-                    } else if (prog < 0.7) {
-                        setStatusText('Analyzing blood flow pattern...');
-                    } else if (prog < 0.95) {
-                        setStatusText('Almost done, hold steady...');
+                        setCurrentAction('');
+                    } else if (prog < 0.15) {
+                        setStatusText('Starting scan... Keep finger steady');
+                        setCurrentAction('STEADY');
+                    } else if (prog < 0.5) {
+                        setStatusText('Phase 1: PRESS HARD on the lens now!');
+                        setCurrentAction('PRESS');
+                    } else if (prog < 0.85) {
+                        setStatusText('Phase 2: RELEASE pressure slightly (don\'t lift!)');
+                        setCurrentAction('RELEASE');
                     } else {
-                        setStatusText('Finalizing...');
+                        setStatusText('Finalizing... Stay still');
+                        setCurrentAction('STEADY');
                     }
 
                     // Done
@@ -282,16 +321,41 @@ const PPGLivenessScreen = ({ navigation, route }) => {
         }
     };
 
-    const finishCapture = () => {
+    const finishCapture = async () => {
         isCapturing.current = false;
         setPhase('analyzing');
-        setStatusText('Processing...');
+        setStatusText('Verifying with server...');
 
-        setTimeout(() => {
-            const analysisResult = analyzeBioSignature(intensities.current);
-            setResult(analysisResult);
-            setPhase('result');
-        }, 1000);
+        try {
+            // Call Backend for authoritative liveness check
+            const response = await verifyLiveness(capturedFrames.current);
+
+            if (response.success) {
+                const apiResult = response.data;
+                setResult({
+                    isAlive: apiResult.alive,
+                    confidence: Math.round(apiResult.confidence * 100),
+                    message: apiResult.message
+                });
+            } else {
+                // Fallback to local analysis if backend fails (failsafe but warn)
+                console.warn('Backend liveness check failed, falling back to local analysis:', response.error);
+                const localResult = analyzeBioSignature(intensities.current);
+                localResult.message = localResult.isAlive
+                    ? "Verified locally (Server offline)"
+                    : "Verification failed (Local check)";
+                setResult(localResult);
+            }
+        } catch (error) {
+            console.error('Liveness finalization error:', error);
+            setResult({
+                isAlive: false,
+                confidence: 0,
+                message: 'System error during verification. Please try again.'
+            });
+        }
+
+        setPhase('result');
     };
 
     const handleRetry = () => {
@@ -468,6 +532,32 @@ const PPGLivenessScreen = ({ navigation, route }) => {
                                 {fingerDetected ? 'Finger Detected ✓' : 'Place finger on camera'}
                             </Text>
                         </View>
+
+                        {/* PROMINENT ACTION INSTRUCTION */}
+                        {fingerDetected && currentAction !== '' && (
+                            <Animated.View style={[
+                                styles.actionBox,
+                                currentAction === 'PRESS' && styles.actionBoxPress,
+                                currentAction === 'RELEASE' && styles.actionBoxRelease,
+                                { transform: [{ scale: pulseAnim }] }
+                            ]}>
+                                <Icon
+                                    name={
+                                        currentAction === 'PRESS' ? 'gesture-tap' :
+                                            currentAction === 'RELEASE' ? 'gesture-tap-box' :
+                                                'gesture-tap-hold'
+                                    }
+                                    size={30}
+                                    color="#fff"
+                                    style={{ marginBottom: 5 }}
+                                />
+                                <Text style={styles.actionText}>
+                                    {currentAction === 'PRESS' ? 'PRESS HARD' :
+                                        currentAction === 'RELEASE' ? 'RELEASE' :
+                                            'HOLD STEADY'}
+                                </Text>
+                            </Animated.View>
+                        )}
 
                         {/* Camera ready / torch status */}
                         {!cameraReady && (
@@ -749,6 +839,31 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(255,107,107,0.2)',
         marginBottom: 15,
     },
+    actionBox: {
+        backgroundColor: 'rgba(0,0,0,0.6)',
+        paddingHorizontal: 25,
+        paddingVertical: 12,
+        borderRadius: 30,
+        borderWidth: 2,
+        borderColor: '#fff',
+        marginTop: 15,
+        alignItems: 'center',
+    },
+    actionBoxPress: {
+        borderColor: '#ff6b6b',
+        backgroundColor: 'rgba(255,107,107,0.4)',
+    },
+    actionBoxRelease: {
+        borderColor: '#4ecdc4',
+        backgroundColor: 'rgba(78,205,196,0.4)',
+    },
+    actionText: {
+        color: '#fff',
+        fontSize: 24,
+        fontWeight: '900',
+        textTransform: 'uppercase',
+        letterSpacing: 2,
+    },
     fingerGuideDetected: {
         borderColor: '#4ecdc4', backgroundColor: 'rgba(78,205,196,0.15)',
     },
@@ -766,7 +881,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: 25, paddingTop: 15, paddingBottom: Platform.OS === 'ios' ? 40 : 25,
         borderTopLeftRadius: 20, borderTopRightRadius: 20,
     },
-    scanStatus: { color: '#fff', fontSize: 15, textAlign: 'center', marginBottom: 14 },
+    scanStatus: { color: '#fff', fontSize: 16, textAlign: 'center', marginBottom: 14, fontWeight: '600' },
     progressWrap: { alignItems: 'center', marginBottom: 15 },
     progressBg: {
         width: '100%', height: 6, backgroundColor: 'rgba(255,255,255,0.1)',

@@ -8,7 +8,8 @@ import DashboardScreen from './src/screens/DashboardScreen';
 import BillPaymentScreen from './src/screens/BillPaymentScreen';
 import SendMoneyScreen from './src/screens/SendMoneyScreen';
 import TransactionHistoryScreen from './src/screens/TransactionHistoryScreen';
-import PPGLivenessScreen from './src/screens/PPGLivenessScreen';
+import GestureLivenessScreen from './src/screens/GestureLivenessScreen';
+import TransferReceiptScreen from './src/screens/TransferReceiptScreen';
 
 const Stack = createStackNavigator();
 
@@ -35,7 +36,8 @@ const App = () => {
                 <Stack.Screen name="BillPayment" component={BillPaymentScreen} />
                 <Stack.Screen name="SendMoney" component={SendMoneyScreen} />
                 <Stack.Screen name="TransactionHistory" component={TransactionHistoryScreen} />
-                <Stack.Screen name="PPGLiveness" component={PPGLivenessScreen} />
+                <Stack.Screen name="GestureLiveness" component={GestureLivenessScreen} />
+                <Stack.Screen name="TransferReceipt" component={TransferReceiptScreen} />
             </Stack.Navigator>
         </NavigationContainer>
     );

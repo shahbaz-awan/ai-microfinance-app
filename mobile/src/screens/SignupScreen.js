@@ -45,22 +45,22 @@ const SignupScreen = ({ navigation, route }) => {
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [errors, setErrors] = useState({});
-    const [ppgVerified, setPpgVerified] = useState(false);
-    const [ppgResult, setPpgResult] = useState(null);
+    const [livenessVerified, setLivenessVerified] = useState(false);
+    const [livenessResult, setLivenessResult] = useState(null);
 
     const cameraRef = useRef(null);
     const [permission, requestPermission] = useCameraPermissions();
 
-    // Listen for PPG verification result coming back from PPGLivenessScreen
+    // Listen for Liveness verification result coming back from GestureLivenessScreen
     useEffect(() => {
-        if (route.params?.ppgVerified) {
-            setPpgVerified(true);
-            setPpgResult(route.params.ppgResult || null);
-            if (errors.ppg_liveness) {
-                setErrors(prev => ({ ...prev, ppg_liveness: null }));
+        if (route.params?.livenessVerified) {
+            setLivenessVerified(true);
+            setLivenessResult(route.params.livenessResult || null);
+            if (errors.liveness) {
+                setErrors(prev => ({ ...prev, liveness: null }));
             }
         }
-    }, [route.params?.ppgVerified]);
+    }, [route.params?.livenessVerified]);
 
     const updateField = (field, value) => {
         setFormData({ ...formData, [field]: value });
@@ -101,8 +101,8 @@ const SignupScreen = ({ navigation, route }) => {
             newErrors.face_image = 'Face image is required';
         }
 
-        if (!ppgVerified) {
-            newErrors.ppg_liveness = 'Liveness verification is required';
+        if (!livenessVerified) {
+            newErrors.liveness = 'Liveness verification is required';
         }
 
         setErrors(newErrors);
@@ -143,12 +143,12 @@ const SignupScreen = ({ navigation, route }) => {
         }
     };
 
-    const handleStartPPG = () => {
+    const handleStartLiveness = () => {
         if (!faceImage) {
             Alert.alert('Face Image Required', 'Please capture your face image first before liveness detection.');
             return;
         }
-        navigation.replace('PPGLiveness', {
+        navigation.replace('GestureLiveness', {
             formData,
             faceImage,
         });
@@ -422,42 +422,42 @@ const SignupScreen = ({ navigation, route }) => {
                             {errors.face_image && <Text style={styles.errorText}>{errors.face_image}</Text>}
                         </View>
 
-                        {/* PPG Liveness Verification */}
+                        {/* Gesture Liveness Verification */}
                         <View style={styles.inputGroup}>
                             <Text style={styles.label}>Liveness Verification *</Text>
                             <TouchableOpacity
                                 style={[
                                     styles.ppgButton,
-                                    ppgVerified && styles.ppgButtonVerified,
+                                    livenessVerified && styles.ppgButtonVerified,
                                 ]}
-                                onPress={handleStartPPG}
+                                onPress={handleStartLiveness}
                                 activeOpacity={0.8}
                             >
                                 <View style={styles.ppgButtonContent}>
                                     <Icon
-                                        name={ppgVerified ? 'check-circle' : 'heart-pulse'}
+                                        name={livenessVerified ? 'check-circle' : 'hand-peace'}
                                         size={32}
-                                        color={ppgVerified ? '#4ecdc4' : '#ff6b6b'}
+                                        color={livenessVerified ? '#4ecdc4' : '#ff6b6b'}
                                     />
                                     <View style={styles.ppgTextContainer}>
                                         <Text style={[
                                             styles.ppgTitle,
-                                            ppgVerified && styles.ppgTitleVerified,
+                                            livenessVerified && styles.ppgTitleVerified,
                                         ]}>
-                                            {ppgVerified ? 'Liveness Verified ✓' : 'Verify Liveness'}
+                                            {livenessVerified ? 'Liveness Verified ✓' : 'Gesture Challenge'}
                                         </Text>
                                         <Text style={styles.ppgSubtitle}>
-                                            {ppgVerified
-                                                ? `Bio-Signature Verified • ${ppgResult?.confidence || '--'}% confidence`
-                                                : 'Tap to verify your identity via bio-check'}
+                                            {livenessVerified
+                                                ? `Gesture sequence verified successfully`
+                                                : 'Tap to perform random hand gestures'}
                                         </Text>
                                     </View>
-                                    {!ppgVerified && (
+                                    {!livenessVerified && (
                                         <Icon name="chevron-right" size={24} color="#999" />
                                     )}
                                 </View>
                             </TouchableOpacity>
-                            {errors.ppg_liveness && <Text style={styles.errorText}>{errors.ppg_liveness}</Text>}
+                            {errors.liveness && <Text style={styles.errorText}>{errors.liveness}</Text>}
                         </View>
 
                         {/* Signup Button */}

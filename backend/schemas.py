@@ -100,3 +100,11 @@ class TransactionResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+class LivenessRequest(BaseModel):
+    frames: list[str]
+
+class LivenessResponse(BaseModel):
+    alive: bool
+    confidence: float
+    message: str

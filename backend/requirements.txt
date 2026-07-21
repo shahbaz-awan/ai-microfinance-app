@@ -13,3 +13,4 @@ deepface
 tf-keras
 chromadb
 opencv-python
+mediapipe

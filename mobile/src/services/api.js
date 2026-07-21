@@ -4,9 +4,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // Base URL - For Android emulator use 10.0.2.2, for iOS simulator use localhost
 // Base URL - For Android emulator use 10.0.2.2, for iOS simulator use localhost
 // For physical device, use your computer's IP address (find using ipconfig/ifconfig)
-// const API_BASE_URL = 'https://1112e25d5f9738e4-59-103-246-18.serveousercontent.com'; // Tunnel URL
-const API_BASE_URL = 'http://10.54.14.135:8005';  // Local IP for physical device/emulator
-// const API_BASE_URL = 'http://10.0.2.2:8001';  // Android emulator fallback
+// const API_BASE_URL = 'http://localhost:8005';      // Use for iOS Simulator
+// const API_BASE_URL = 'http://10.0.2.2:8005';      // Use for Android Emulator
+const API_BASE_URL = 'http://10.54.14.135:8005';  // Use for Physical Device (Current Machine IP)
 
 // Create axios instance
 const api = axios.create({
@@ -141,6 +141,40 @@ export const getTransactions = async () => {
         return {
             success: false,
             error: error.response?.data?.detail || 'Failed to fetch transactions.',
+        };
+    }
+};
+
+/**
+ * Verify Liveness (Backend)
+ */
+export const verifyLiveness = async (frames) => {
+    try {
+        const response = await api.post('/api/auth/verify-liveness', {
+            frames: frames,
+        });
+        return { success: true, data: response.data };
+    } catch (error) {
+        return {
+            success: false,
+            error: error.response?.data?.detail || 'Liveness verification failed.',
+        };
+    }
+};
+
+/**
+ * Detect Hand Gesture (Backend)
+ */
+export const detectGesture = async (frame) => {
+    try {
+        const response = await api.post('/api/auth/detect-gesture', {
+            frames: [frame], // Backend expects an array of frames
+        });
+        return { success: true, data: response.data };
+    } catch (error) {
+        return {
+            success: false,
+            error: error.response?.data?.detail || 'Gesture detection failed.',
         };
     }
 };
