@@ -268,11 +268,11 @@ This project is for educational purposes.
 
 ## 👥 Contributors
 
-- Developer: Ahsan butt
+- Developer: Shahbaz Awan
 
 ---
 
 **Built with ❤️ using React Native and FastAPI**
 
-user ahsan
+user shahbaz
 password : Password123
