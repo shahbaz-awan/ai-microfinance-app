@@ -275,4 +275,4 @@ This project is for educational purposes.
 **Built with ❤️ using React Native and FastAPI**
 
 user shahbaz
-password : Password123
+password : Pass1234
